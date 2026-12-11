@@ -1,0 +1,737 @@
+<title>Living Archive</title>
+<meta charset="utf-8">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+
+<style>
+/* Layout: an infinite pannable canvas. Cards live in board coordinates inside
+   a single transformed layer; chrome floats above it at constant screen size. */
+:root{
+  --canvas:#f2f2f2;
+  --dot:#d6d6d6;
+  --card:#ffffff;
+  --ink:#1e1e1e;
+  --ink-2:#3d3d3d;
+  --muted:#8a8a8a;
+  --hair:#e4e4e4;
+  --chip:#e6e6e6;
+  --connector:#a0a0a0;
+  --accent:#0d99ff;
+  --media-fill:#cfe6fb;
+  --media-line:#5aa9f5;
+  --beige:#e2dace;
+  --beige-chip:#c9b99f;
+  --beige-panel:#ebe5db;
+  --black:#000000;
+  --shadow:0 2px 7px rgba(0,0,0,.10), 0 0 .5px rgba(0,0,0,.15);
+
+  --pink:#f8a5d1;    --pink-line:#e274b4;
+  --blue:#a9c9f5;    --blue-line:#6ba3e8;
+  --yellow:#fbe2a0;  --yellow-line:#e8c76a;
+  --green:#b9e4b9;   --green-line:#79c079;
+  --cyan:#b8ece8;    --cyan-line:#6fd3cc;
+  --purple:#cfbdf6;  --purple-line:#a68ae8;
+  --orange:#fbd3ab;  --orange-line:#efa968;
+
+  --ui:"Inter","Helvetica Neue",Helvetica,Arial,sans-serif;
+  --rail:262px;
+}
+@media (max-width:860px){:root{--rail:280px}}
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:var(--canvas);
+  color:var(--ink);
+  font-family:var(--ui);
+  -webkit-font-smoothing:antialiased;
+  overscroll-behavior:none;
+}
+
+#app{position:relative;height:100%;overflow:hidden;touch-action:none}
+
+/* ---------- canvas ---------- */
+#grid{position:absolute;inset:0;background-color:var(--canvas);background-image:radial-gradient(circle,var(--dot) 1.1px,transparent 1.1px)}
+#viewport{position:absolute;inset:0;cursor:grab}
+#viewport.dragging{cursor:grabbing}
+#board{position:absolute;top:0;left:0;transform-origin:0 0;will-change:transform}
+
+#wires{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
+#wires path{fill:none;stroke:var(--connector);stroke-width:2.2}
+
+/* ---------- section cards ---------- */
+.sec{position:absolute;background:var(--card);padding:56px 56px 64px}
+.sec.dark{background:var(--black);color:#fff}
+.sec.sand{background:var(--beige)}
+
+.sec h1{font-size:46px;line-height:1.08;font-weight:700;letter-spacing:-.025em;margin:0 0 26px;text-wrap:balance}
+.sec h2{font-size:22px;line-height:1.25;font-weight:700;letter-spacing:-.015em;margin:0 0 16px;text-wrap:balance}
+.sec h3{font-size:17px;line-height:1.3;font-weight:700;margin:0 0 10px}
+.sec p{font-size:15px;line-height:1.55;color:var(--ink-2);margin:0 0 16px}
+.sec.dark p{color:#d6d6d6}
+.sec .sub{font-size:30px;font-weight:700;letter-spacing:-.02em;margin:-16px 0 22px}
+.stack{display:flex;flex-direction:column}
+
+/* image slots — swap the placeholder for <img> when the file is ready */
+.slot{
+  position:relative;background:#ececec;border:1px solid var(--hair);
+  display:flex;align-items:center;justify-content:center;overflow:hidden;
+}
+.slot img{width:100%;height:100%;object-fit:cover;display:block}
+.slot span{font-size:11px;color:#a8a8a8;font-weight:500;letter-spacing:.02em;padding:4px;text-align:center}
+.sec.dark .slot{background:#fff;border-color:#2a2a2a}
+.sec.sand .slot{background:var(--beige-panel);border-color:#d3cabb}
+
+.media{position:relative;background:#0b0b0b;border:1.5px solid var(--media-line);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.media video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+.media .vfall{
+  position:absolute;inset:0;display:none;flex-direction:column;gap:5px;
+  align-items:center;justify-content:center;text-align:center;padding:14px;
+  background:var(--media-fill);color:#3d6c96;
+}
+.media .vfall b{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
+.media .vfall i{font-style:normal;font-size:11.5px;color:#5f86a8}
+.media.missing video{display:none}
+.media.missing .vfall{display:flex}
+
+.clips{display:grid;grid-template-columns:repeat(3,1fr);gap:24px 20px;margin-top:26px}
+.clip{margin:0;min-width:0}
+.clip .media{aspect-ratio:16/9}
+.clip figcaption{font-size:12.5px;color:var(--muted);font-weight:500;margin-top:8px}
+
+/* section 5 — mind map */
+.map{position:relative}
+.map svg{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
+.map svg path{fill:none;stroke:#6f6f6f;stroke-width:2}
+.node{
+  position:absolute;display:flex;align-items:center;justify-content:center;
+  text-align:center;padding:12px;font-size:13px;line-height:1.3;color:#1e1e1e;
+  border-width:2px;border-style:solid;
+}
+.node.round{border-radius:40px}
+.node.root{border-radius:50%;font-size:21px;font-weight:600;line-height:1.2}
+.node.note{border-radius:3px;font-size:12px;line-height:1.35;flex-direction:column;align-items:stretch;justify-content:flex-start;text-align:left;padding:14px}
+.node.note.mid{justify-content:center;text-align:center}
+.node.note ul{margin:6px 0 0;padding-left:15px}
+.node.note li{margin-bottom:5px}
+.node.note strong{display:block;margin-bottom:6px;font-weight:600}
+.node.note em{display:block;font-style:normal;margin-top:10px}
+.n-pink{background:var(--pink);border-color:var(--pink-line)}
+.n-blue{background:var(--blue);border-color:var(--blue-line)}
+.n-yellow{background:var(--yellow);border-color:var(--yellow-line)}
+.n-green{background:var(--green);border-color:var(--green-line)}
+.n-cyan{background:var(--cyan);border-color:var(--cyan-line)}
+.n-purple{background:var(--purple);border-color:var(--purple-line)}
+.n-orange{background:var(--orange);border-color:var(--orange-line)}
+
+/* ---------- chrome ---------- */
+button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:9px}
+.pill{background:#fff;border-radius:13px;box-shadow:var(--shadow);display:flex;align-items:center}
+
+.rail{
+  position:absolute;top:0;left:0;bottom:0;z-index:25;
+  width:var(--rail);display:flex;flex-direction:column;
+  background:#fff;border-right:1px solid var(--hair);
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  padding-left:env(safe-area-inset-left,0px);
+  transition:transform .22s ease;
+}
+.rail .head{padding:26px 22px 20px;border-bottom:1px solid var(--hair)}
+.rail .head h1{margin:0;font-size:19px;font-weight:600;letter-spacing:-.025em;line-height:1.2}
+.rail .head p{margin:6px 0 0;font-size:12px;color:var(--muted);font-weight:500;letter-spacing:.01em}
+.rail nav{flex:1;overflow:auto;padding:10px 10px 18px}
+.rail nav button{
+  display:flex;width:100%;gap:12px;align-items:baseline;
+  padding:9px 11px;border-radius:8px;text-align:left;
+}
+.rail nav button:hover{background:#f4f4f4}
+.rail nav button[aria-current="true"]{background:#ebebeb}
+.rail nav i{
+  font-style:normal;color:var(--muted);font-size:11px;font-weight:600;
+  min-width:18px;font-variant-numeric:tabular-nums;letter-spacing:.02em;
+}
+.rail nav span{color:var(--ink);font-size:13.5px;font-weight:500;line-height:1.35}
+.rail nav button[aria-current="true"] i{color:var(--ink-2)}
+
+.railBtn{
+  position:absolute;z-index:26;display:none;align-items:center;gap:9px;height:44px;padding:0 15px;
+  top:calc(10px + env(safe-area-inset-top,0px));
+  left:calc(10px + env(safe-area-inset-left,0px));
+  border-radius:13px;background:#fff;box-shadow:var(--shadow);
+  font-size:14px;font-weight:600;letter-spacing:-.01em;
+}
+.scrim{position:absolute;inset:0;z-index:24;background:rgba(0,0,0,.18);display:none}
+.scrim.on{display:block}
+
+.zoom{
+  position:absolute;
+  bottom:calc(14px + env(safe-area-inset-bottom,0px));
+  right:calc(14px + env(safe-area-inset-right,0px));
+  z-index:20;display:flex;align-items:center;height:42px;padding:0 4px;gap:2px;border-radius:12px;
+}
+.zoom button{width:36px;height:34px;border-radius:9px;font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;color:#444}
+.zoom button:hover{background:#f0f0f0}
+.zoom .pct{min-width:52px;text-align:center;font-size:12.5px;font-weight:600;color:#555;font-variant-numeric:tabular-nums}
+.zoom .fit{width:auto;padding:0 11px;font-size:12.5px;font-weight:600}
+.zoom .div{width:1px;height:20px;background:var(--hair);margin:0 3px}
+
+.hint{
+  position:absolute;
+  bottom:calc(18px + env(safe-area-inset-bottom,0px));
+  left:calc(var(--rail) + 18px + env(safe-area-inset-left,0px));
+  z-index:20;font-size:12px;color:#999;font-weight:500;pointer-events:none;
+  transition:opacity .45s ease;
+}
+@media (max-width:860px){
+  .rail{box-shadow:0 0 40px rgba(0,0,0,.18);transform:translateX(-101%)}
+  .rail.open{transform:none}
+  .railBtn{display:flex}
+  .railBtn[aria-expanded="true"]{display:none}
+  .hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div id="app">
+  <div id="grid"></div>
+  <div id="viewport">
+    <div id="board">
+      <svg id="wires"><defs>
+        <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 1.2 L9.2 5 L0 8.8" fill="none" stroke="var(--connector)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+        </marker>
+      </defs></svg>
+    </div>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+
+  <button class="railBtn" id="railBtn" aria-expanded="false" aria-controls="rail">
+    <svg width="15" height="11" viewBox="0 0 15 11" aria-hidden="true">
+      <path d="M1 1.5h13M1 5.5h13M1 9.5h13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
+    </svg>
+    Living Archive
+  </button>
+
+  <aside class="rail" id="rail">
+    <div class="head">
+      <h1>Living Archive</h1>
+      <p>Thesis documentation</p>
+    </div>
+    <nav id="railNav" aria-label="Sections"></nav>
+  </aside>
+
+  <div class="pill zoom">
+    <button class="fit" id="fitBtn" title="Zoom to fit">Fit</button>
+    <div class="div"></div>
+    <button id="outBtn" title="Zoom out" aria-label="Zoom out">−</button>
+    <div class="pct" id="pct">100%</div>
+    <button id="inBtn" title="Zoom in" aria-label="Zoom in">+</button>
+  </div>
+
+  <div class="hint" id="hint">Drag to pan · scroll to move · ⌘/Ctrl + scroll to zoom · double-click a section to focus</div>
+</div>
+
+<script>
+/* ============================================================================
+   CONTENT — everything on the board lives here. To update the archive, edit
+   this array: change text, add a section, or point a slot at a real image.
+   x / y / w are board coordinates in pixels. h is optional (content sets it).
+   ========================================================================= */
+
+// An image block: slot(aspectRatio, filename, altText).
+// The ratio is the image's own width/height, e.g. slot('2080/1396','nypl1.jpg','...').
+// Leave the filename empty for a grey placeholder.
+const slot = (ratio, src, note) =>
+  `<div class="slot" style="aspect-ratio:${ratio}">` +
+  (src ? `<img src="${src}" alt="${note || ''}">` : `<span>${note || 'image'}</span>`) +
+  `</div>`;
+
+// A video block. src is a filename sitting next to this index.html.
+// If the file isn't there, the block falls back to a labelled placeholder.
+const vid = (src, ratio) =>
+  `<div class="media" style="aspect-ratio:${ratio || '16/9'}">` +
+  `<video src="${src}" controls preload="metadata" playsinline></video>` +
+  `<span class="vfall"><b>${src}</b><i>not loaded</i></span></div>`;
+
+// One captioned clip in the transition grid.
+const clip = (src, label) =>
+  `<figure class="clip"><div class="media">` +
+  `<video src="${src}" controls preload="metadata" playsinline muted loop></video>` +
+  `<span class="vfall"><b>${src}</b><i>not loaded</i></span>` +
+  `</div><figcaption>${label}</figcaption></figure>`;
+
+const SECTIONS = [
+  {
+    id:'s1', name:'256 Project', x:200, y:200, w:880,
+    html:`
+      <h1>256 Project</h1>
+      <h2>Visit to the New York Public Library Picture Collection</h2>
+      <p>I visited the New York Public Library's Picture Collection. I ended up going to the library on two separate occasions because I wanted to start the project instead of overthinking it from a distance. I started pulling different folders to see what was there. I looked through a lot of folders such as ones on NYC nightlife, design across different eras and countries, soap making, weaving, costume design, beadwork, anatomy.</p>
+      <p>Somehow, I landed on hands, which felt like a strange and out of place choice for me. However, this ended up becoming what I chose for the final collection. The more I thought about it, the more it stuck with me so I went in a second time to decide if that's what I wanted to stick with for the 256 project and started thinking about what I could make from it. What interested me the most was how different everything in that one folder was, there was a marble memorial, a jewelry ad, a tool diagram and all of these were filed under a single word. The only thing that connected them was the title that someone had assigned them. This led to me thinking about how framing and sorting decide what something means and how that can influence the viewer.</p>
+      <div style="margin:26px 0 44px">${slot('2080/1396','nypl1.jpg','Picture Collection visit')}</div>
+      <h2>Mindmap</h2>
+      ${slot('1669/1396','mindmap.jpg','Thesis 256 mindmap')}
+    `
+  },
+  {
+    id:'s2', name:'Contact Sheets', x:1500, y:440, w:1420,
+    html:`
+      <h2>Contact Sheets</h2>
+      <div style="margin-top:26px">${slot('3616/2568','contactsheets.jpg','Contact sheets, 1–256')}</div>
+    `
+  },
+  {
+    id:'s3', name:'Prototypes for 256', x:2600, y:1800, w:1500, dark:true,
+    html:`
+      <h3 style="margin-bottom:24px">Prototypes for 256</h3>
+      ${slot('3540/1956','layoutsbook.jpg','Book layout prototypes')}
+    `
+  },
+  {
+    id:'s4', name:'Final 256 Book Spreads', x:4500, y:1800, w:1000, sand:true,
+    html:`
+      <h3>Final 256 Book Spreads</h3>
+      <div style="margin-top:24px">${slot('2896/2114','finalspreads256.jpg','Final book spreads')}</div>
+    `
+  },
+  {
+    id:'s5', name:'Prototype 1 — Ideation', x:1400, y:3200, w:2700, h:1960,
+    html:`
+      <h1 style="font-size:34px;margin-bottom:18px">Prototype 1</h1>
+      <p style="margin-bottom:0">After making the 256 project, I used the categories from the book to brainstorm ideas for Prototype 1.</p>
+      <div class="map" id="map" style="height:1640px;margin-top:30px"></div>
+    `
+  },
+  {
+    id:'s6', name:'Prototype 1 — Option A: Film', x:900, y:5700, w:1340,
+    html:`
+      <h1 style="font-size:36px;margin-bottom:4px">Prototype 1</h1>
+      <div class="sub">Option A: Film</div>
+      <p>For this prototype, I made a short film about how Muslims are represented in the media. I put negative portrayals alongside moments of everyday Muslim life to show the gap between what we see on screen and how people actually live. I wanted to draw attention to the ordinary moments that are often left out and question how these repeated portrayals shape the way people see Muslims.</p>
+      <div style="margin-top:18px">${vid('p1_film.mp4')}</div>
+    `
+  },
+  {
+    id:'s7', name:'Prototype 1 — Option B: Website', x:2900, y:5700, w:1360,
+    html:`
+      <h1 style="font-size:36px;margin-bottom:4px">Prototype 1</h1>
+      <div class="sub">Option B: Interactive Website</div>
+      <p>For this prototype, I created an interactive website that comments on our increasingly short attention spans. The experience challenges viewers to maintain their focus as particles gradually come together to form an image. The longer the viewer looks at the screen, the clearer and more complete the image becomes. However, the moment they look away, the image dissolves, forcing them to start again, exploring the relationship between attention, patience, and the effort required to sustain focus.</p>
+      <div style="margin-top:18px">${vid('p1_attention.mp4')}</div>
+    `
+  },
+  {
+    id:'s8', name:'Prototype 1 — Final Concept', x:1700, y:7600, w:1820,
+    html:`
+      <h1 style="font-size:40px;margin-bottom:30px">Prototype 1</h1>
+      <h3>Final Concept</h3>
+      <p>After discussing these two ideas in class, I began exploring the concept of an interactive website that uses face tracking to examine how Muslims are represented across different forms of media. The idea was to use the viewer's physical distance from the screen to reveal different perspectives on Muslim identity and representation. When the viewer stood further away, the website would display mainstream media portrayals drawn from films, television, news coverage, and documentaries, particularly those that reinforce stereotypes or present Muslims as a collective threat. As the viewer moved closer to the screen, these representations would gradually transition into more intimate, personal footage of everyday Muslim life, including family gatherings, celebrations, and ordinary moments.</p>
+      <p>The concept was based on the idea that distance influences perception. Mainstream media often presents Muslim communities from an outsider's perspective, reducing complex identities and individual experiences to generalized narratives. By physically moving closer, the viewer would begin to encounter representations that are more personal and nuanced. I wanted the interaction itself to communicate this shift in perspective rather than simply presenting two sets of images side by side. The viewer's movement would become a metaphor for looking beyond stereotypes and recognizing the individual lives and experiences that are often overlooked in mainstream representations.</p>
+      <h3 style="margin-top:34px">Research Method</h3>
+      <p>To collect different media sources I used various library databases such as JSTOR, SAGE and AVON. I looked through films, tv shows and documentaries as well as news and print media. I also looked through my personal archives to find my family's home videos (Eid, meals, gatherings, celebrations) for the close-up side of the piece. I set up a consultation with the librarians at Parsons so that I could find more resources that would work for my project. This was particularly helpful because I was introduced to databases and archival collections I hadn't previously explored, allowing me to expand my research and find a wider range of media examples. It also helped me think more critically about which sources to include and how to create a meaningful contrast between mainstream media representations and more personal, everyday experiences.</p>
+      <div style="margin-top:26px">${vid('Prototype1.mp4')}</div>
+    `
+  },
+  {
+    id:'s9', name:'Prototype 1 Feedback 1', x:3700, y:9100, w:1900,
+    html:`
+      <h1 style="font-size:40px;margin-bottom:26px">Prototype 1 Feedback 1</h1>
+      <p>After presenting the first iteration of Prototype 1, I received feedback that helped me rethink both the content and the visual experience of the website. One of the main suggestions was to be more intentional with my selection of media and carefully consider how each clip contributed to the overall concept. Rather than including general footage, such as fireworks or celebrations without sufficient context, I needed to select clips that created a clearer contrast between mainstream media representations of Muslims and more personal, everyday experiences.</p>
+      <p>Another important suggestion was to remove the live camera view from the website. Initially, viewers could see themselves on the screen while interacting with the project, but this became distracting and shifted their attention away from the media itself. Removing this element would allow viewers to focus more on the content while still using face tracking to control the experience.</p>
+      <p>I was also encouraged to develop the transitions between clips more carefully. Since the project relies on the viewer's physical movement to shift between different perspectives, the transitions are an important part of communicating the concept. I needed to explore how the visuals could gradually transform into one another rather than feeling like separate clips being switched on and off. This would help make the interaction feel more seamless, visually cohesive, and connected to the idea of changing perspectives.</p>
+    `
+  },
+  {
+    id:'s13', name:'Transition Variations', x:6100, y:6700, w:2080,
+    html:`
+      <h3>Transition Variations</h3>
+      <div class="clips">
+        ${clip('overlay1.mp4','Overlay 1')}
+        ${clip('overlay2.mp4','Overlay 2')}
+        <div></div>
+        ${clip('defocus.mp4','Defocus')}
+        ${clip('glitch.mp4','Glitch')}
+        ${clip('flash.mp4','Flash')}
+      </div>
+    `
+  },
+  {
+    id:'s10', name:'Cross Critique', x:5750, y:8300, w:1700,
+    html:`
+      <h1 style="font-size:40px;margin-bottom:26px">Cross Critique</h1>
+      <p>Our cross critique session was extremely helpful in my understanding of how people not familiar to the project would view it and understand. before the critique i had inlcuded title cards with some infromation about what the project was what it was trying to communicate and what the media would be and what it would show. this helped me understand what other things i could include in the project to make it even better and how i could approach it.</p>
+      <p>since this session was after the first round of feedback for prototype 1 i was also able to get feedback on the different transitions i had in between the media changes. besides that the feedback i got included editing various ui features like removing the slider because it made the user feel like they should be able to sldie it, to add an about section where it would help the viewer go back and get an understanidng of the porjcte</p>
+      <p>focus more on the type and format of the intro cards at the start<br>add a different face tracker using the mediapipe face landmarker</p>
+    `
+  },
+  {
+    id:'s12', name:'Final Prototype 1', x:7650, y:9050, w:2600,
+    html:`
+      <h1 style="font-size:40px;margin-bottom:26px">Final Prototype 1</h1>
+      ${vid('finalprototype1.mp4')}
+    `
+  }
+];
+
+// from / to section ids, and which edge each wire leaves and enters.
+const LINKS = [
+  ['s1','right','s2','left'],
+  ['s2','right','s3','top'],
+  ['s3','right','s4','left'],
+  ['s4','bottom','s5','right'],
+  ['s5','bottom','s6','top'],
+  ['s5','bottom','s7','top'],
+  ['s6','bottom','s8','top'],
+  ['s7','bottom','s8','top'],
+  ['s8','right','s9','left'],
+  ['s9','top','s13','left'],
+  ['s9','right','s10','left'],
+  ['s10','bottom','s12','left']
+];
+
+/* ---- the mind map inside Section 5 ---- */
+const MAP_NODES = [
+  {id:'root',  c:'blue',   k:'root',  x:800,  y:120, w:220, h:220, t:'Prototype 1 Ideation'},
+  {id:'cat1',  c:'pink',   k:'round', x:540,  y:160, w:170, h:170, t:'Category 1: Labor'},
+  {id:'cat2',  c:'pink',   k:'round', x:1090, y:130, w:170, h:170, t:'Category 2: Art'},
+  {id:'cat3',  c:'pink',   k:'round', x:790,  y:420, w:170, h:170, t:'Category 3: Campaigns'},
+  {id:'film',  c:'yellow', k:'round', x:540,  y:430, w:170, h:170, t:'Film'},
+  {id:'web',   c:'yellow', k:'round', x:1180, y:420, w:190, h:190, t:'Interactive Website'},
+  {id:'hands', c:'green',  k:'round', x:280,  y:710, w:180, h:180, t:'Hands &amp; Labor'},
+  {id:'g1',    c:'green',  k:'note mid', x:30,  y:540, w:200, h:160, t:'Explore what hands reveal about people through their work'},
+  {id:'g2',    c:'green',  k:'note mid', x:0,   y:830, w:200, h:160, t:'Focus on physical actions involved in crafts &amp; making'},
+  {id:'g3',    c:'green',  k:'note mid', x:320, y:980, w:200, h:175, t:'Observe hands working at American Wood Column Corporation'},
+  {id:'mus',   c:'cyan',   k:'round', x:620,  y:750, w:200, h:200, t:'Muslims in media'},
+  {id:'c1',    c:'cyan',   k:'note mid', x:560, y:1090, w:260, h:210, t:'<strong>Could include contrasting film</strong>First half of the film could show the negative depictions of Muslims in the media while the second half could show ordinary everyday Muslim life'},
+  {id:'c2',    c:'cyan',   k:'note',     x:870, y:980,  w:260, h:200, t:'<strong style="text-align:center">Why film:</strong><ul><li>Editing lets the viewer experience the contrast directly</li><li>Uses the same medium that helps construct these representations</li><li>Juxtaposition exposes what dominant portrays leave out</li></ul>'},
+  {id:'p1',    c:'purple', k:'note mid', x:1200, y:900,  w:175, h:160, t:'An article that resets'},
+  {id:'p2',    c:'purple', k:'note mid', x:1200, y:1150, w:175, h:165, t:'Distraction creates a repeated loss of progress'},
+  {id:'p3',    c:'purple', k:'note mid', x:1450, y:1130, w:175, h:160, t:'Reading requires one continuous stretch of attention'},
+  {id:'p4',    c:'purple', k:'note mid', x:1450, y:1360, w:175, h:165, t:'An article returns to the top to when the viewer looks away'},
+  {id:'att',   c:'orange', k:'note mid', x:1540, y:470,  w:185, h:150, t:'Attention &amp; Sustained looking'},
+  {id:'o1',    c:'orange', k:'note mid', x:1830, y:230,  w:185, h:170, t:'An interactive site with a gradual reveal of work with particle images'},
+  {id:'o2',    c:'orange', k:'note mid', x:1870, y:520,  w:185, h:180, t:'More attention to the site would change the viewers understanding'},
+  {id:'o3',    c:'orange', k:'note mid', x:1930, y:850,  w:230, h:290, t:'The viewer must give time to see the complete work, they would have to look at the screen without getting distracted and looking away so that the image loads<em>The image initially appears to be one thing but looking longer reveals smaller images or fragments</em>'},
+  {id:'o4',    c:'orange', k:'note mid', x:2260, y:560,  w:220, h:230, t:'Looking away would make the image dissolve or restart while sustained attention would gradually assemble an image.<em>A webcam tracks whether the viewer is looking</em>'}
+];
+
+const MAP_EDGES = [
+  ['root','left','cat1','right'],
+  ['root','right','cat2','left'],
+  ['root','bottom','cat3','top'],
+  ['cat1','bottom','film','top'],
+  ['cat3','left','film','right'],
+  ['cat3','bottom','mus','top'],
+  ['film','left','hands','right'],
+  ['film','bottom','mus','top'],
+  ['cat2','bottom','web','top'],
+  ['hands','top','g1','right'],
+  ['hands','left','g2','right'],
+  ['hands','bottom','g3','left'],
+  ['mus','bottom','c1','top'],
+  ['mus','right','c2','left'],
+  ['web','bottom','p1','top'],
+  ['web','right','att','left'],
+  ['p1','bottom','p2','top'],
+  ['p2','right','p3','left'],
+  ['p2','right','p4','left'],
+  ['att','right','o1','left'],
+  ['o1','bottom','o2','top'],
+  ['o2','bottom','o3','left'],
+  ['o3','top','o4','left']
+];
+
+/* ============================================================================
+   CANVAS
+   ========================================================================= */
+const app = document.getElementById('app');
+const viewport = document.getElementById('viewport');
+const board = document.getElementById('board');
+const gridEl = document.getElementById('grid');
+const wires = document.getElementById('wires');
+const pctEl = document.getElementById('pct');
+
+const MIN_Z = 0.035, MAX_Z = 3.2, GRID = 24;
+let z = 0.3, tx = 0, ty = 0;
+
+/* build sections */
+const byId = {};
+for (const s of SECTIONS) {
+  const el = document.createElement('div');
+  el.className = 'sec' + (s.dark ? ' dark' : '') + (s.sand ? ' sand' : '');
+  el.id = s.id;
+  el.style.left = s.x + 'px';
+  el.style.top = s.y + 'px';
+  el.style.width = s.w + 'px';
+  if (s.h) el.style.height = s.h + 'px';
+  el.innerHTML = s.html;
+  el.addEventListener('dblclick', () => focusOn(s.id));
+  board.appendChild(el);
+  byId[s.id] = el;
+}
+
+/* build the mind map */
+(function buildMap(){
+  const host = document.getElementById('map');
+  if (!host) return;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('width','100%'); svg.setAttribute('height','100%');
+  host.appendChild(svg);
+  const pos = {};
+  for (const n of MAP_NODES) {
+    pos[n.id] = n;
+    const el = document.createElement('div');
+    el.className = `node ${n.k} n-${n.c}`;
+    el.style.cssText += `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`;
+    el.innerHTML = n.t;
+    host.appendChild(el);
+  }
+  const anchor = (n, side) => ({
+    left:   [n.x,          n.y + n.h/2],
+    right:  [n.x + n.w,    n.y + n.h/2],
+    top:    [n.x + n.w/2,  n.y],
+    bottom: [n.x + n.w/2,  n.y + n.h]
+  }[side]);
+  for (const [a, sa, b, sb] of MAP_EDGES) {
+    const [x1,y1] = anchor(pos[a], sa);
+    const [x2,y2] = anchor(pos[b], sb);
+    const d = Math.max(45, Math.hypot(x2-x1, y2-y1) * 0.42);
+    const off = s => s==='left' ? [-d,0] : s==='right' ? [d,0] : s==='top' ? [0,-d] : [0,d];
+    const [ax,ay] = off(sa), [bx,by] = off(sb);
+    const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('d', `M${x1} ${y1} C${x1+ax} ${y1+ay} ${x2+bx} ${y2+by} ${x2} ${y2}`);
+    p.setAttribute('marker-end','url(#tip)');
+    svg.appendChild(p);
+  }
+})();
+
+/* connectors between sections — measured after layout so they survive edits */
+function drawWires(){
+  [...wires.querySelectorAll('path')].forEach(p => p.remove());
+  const box = id => {
+    const el = byId[id];
+    return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+  };
+  const anchor = (b, side) => ({
+    left:   [b.x,          b.y + b.h/2],
+    right:  [b.x + b.w,    b.y + b.h/2],
+    top:    [b.x + b.w/2,  b.y],
+    bottom: [b.x + b.w/2,  b.y + b.h]
+  }[side]);
+  for (const [a, sa, b, sb] of LINKS) {
+    const [x1,y1] = anchor(box(a), sa);
+    const [x2,y2] = anchor(box(b), sb);
+    const d = Math.max(140, Math.hypot(x2-x1, y2-y1) * 0.45);
+    const off = s => s==='left' ? [-d,0] : s==='right' ? [d,0] : s==='top' ? [0,-d] : [0,d];
+    const [ax,ay] = off(sa), [bx,by] = off(sb);
+    const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('d', `M${x1} ${y1} C${x1+ax} ${y1+ay} ${x2+bx} ${y2+by} ${x2} ${y2}`);
+    p.setAttribute('marker-end','url(#tip)');
+    wires.appendChild(p);
+  }
+}
+
+function bounds(){
+  let x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
+  for (const s of SECTIONS) {
+    const el = byId[s.id];
+    x0 = Math.min(x0, el.offsetLeft);
+    y0 = Math.min(y0, el.offsetTop - 30);
+    x1 = Math.max(x1, el.offsetLeft + el.offsetWidth);
+    y1 = Math.max(y1, el.offsetTop + el.offsetHeight);
+  }
+  return {x0, y0, w: x1-x0, h: y1-y0};
+}
+
+/* the left rail covers the canvas on wide screens; keep content clear of it */
+const railInset = () => window.innerWidth > 860
+  ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rail')) || 262)
+  : 0;
+
+function markActive(){
+  const r = app.getBoundingClientRect();
+  const inset = railInset();
+  const bx = ((inset + r.width)/2 - tx)/z, by = (r.height/2 - ty)/z;
+  let best = null, bd = Infinity;
+  for (const s of SECTIONS) {
+    const el = byId[s.id];
+    const dx = Math.max(el.offsetLeft - bx, 0, bx - (el.offsetLeft + el.offsetWidth));
+    const dy = Math.max(el.offsetTop - by, 0, by - (el.offsetTop + el.offsetHeight));
+    const d = Math.hypot(dx, dy);
+    if (d < bd) { bd = d; best = s.id; }
+  }
+  document.querySelectorAll('#railNav button').forEach(b => {
+    b.setAttribute('aria-current', String(b.dataset.go === best));
+  });
+}
+
+function apply(){
+  board.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+  gridEl.style.backgroundSize = `${GRID*z}px ${GRID*z}px`;
+  gridEl.style.backgroundPosition = `${tx}px ${ty}px`;
+  gridEl.style.opacity = z < 0.09 ? 0 : 1;
+  pctEl.textContent = Math.round(z*100) + '%';
+  markActive();
+}
+
+function zoomAt(nz, cx, cy){
+  nz = Math.min(MAX_Z, Math.max(MIN_Z, nz));
+  const k = nz / z;
+  tx = cx - (cx - tx) * k;
+  ty = cy - (cy - ty) * k;
+  z = nz;
+  apply();
+}
+
+function fit(pad){
+  pad = pad == null ? 70 : pad;
+  const b = bounds();
+  const r = app.getBoundingClientRect();
+  const inset = railInset(), vw = r.width - inset;
+  z = Math.min((vw - pad*2) / b.w, (r.height - pad*2) / b.h);
+  z = Math.min(MAX_Z, Math.max(MIN_Z, z));
+  tx = inset + (vw - b.w*z)/2 - b.x0*z;
+  ty = (r.height - b.h*z)/2 - b.y0*z;
+  apply();
+}
+
+function focusOn(id, pad){
+  pad = pad == null ? 60 : pad;
+  const el = byId[id];
+  const r = app.getBoundingClientRect();
+  const inset = railInset(), vw = r.width - inset;
+  const w = el.offsetWidth, h = el.offsetHeight;
+  z = Math.min(MAX_Z, Math.max(MIN_Z, Math.min((vw - pad*2)/w, (r.height - pad*2)/h)));
+  tx = inset + (vw - w*z)/2 - el.offsetLeft*z;
+  ty = (r.height - h*z)/2 - el.offsetTop*z;
+  apply();
+}
+
+/* pan */
+let drag = null;
+viewport.addEventListener('pointerdown', e => {
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  if (e.target.closest('video')) return;   // let the player take its own clicks
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  viewport.setPointerCapture(e.pointerId);
+  viewport.classList.add('dragging');
+});
+viewport.addEventListener('pointermove', e => {
+  if (!drag || drag.id !== e.pointerId) return;
+  tx += e.clientX - drag.x;
+  ty += e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  apply();
+});
+const endDrag = e => {
+  if (!drag || drag.id !== e.pointerId) return;
+  drag = null;
+  viewport.classList.remove('dragging');
+};
+viewport.addEventListener('pointerup', endDrag);
+viewport.addEventListener('pointercancel', endDrag);
+
+/* wheel: scroll pans, ⌘/ctrl + scroll zooms (trackpad pinch arrives this way) */
+app.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = app.getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey) {
+    zoomAt(z * Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
+  } else if (e.shiftKey) {
+    tx -= e.deltaY; apply();
+  } else {
+    tx -= e.deltaX; ty -= e.deltaY; apply();
+  }
+}, { passive:false });
+
+/* pinch on touch */
+const touches = new Map();
+let pinch = null;
+app.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') touches.set(e.pointerId, e); });
+app.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse' || !touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, e);
+  if (touches.size === 2) {
+    drag = null;
+    viewport.classList.remove('dragging');
+    const [a, b] = [...touches.values()];
+    const dist = Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY);
+    const r = app.getBoundingClientRect();
+    const mx = (a.clientX+b.clientX)/2 - r.left, my = (a.clientY+b.clientY)/2 - r.top;
+    if (pinch) zoomAt(z * (dist / pinch), mx, my);
+    pinch = dist;
+  }
+}, { passive:true });
+const dropTouch = e => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; };
+app.addEventListener('pointerup', dropTouch);
+app.addEventListener('pointercancel', dropTouch);
+
+/* controls */
+const mid = () => {
+  const r = app.getBoundingClientRect();
+  return [(railInset() + r.width)/2, r.height/2];
+};
+document.getElementById('inBtn').onclick  = () => zoomAt(z*1.35, ...mid());
+document.getElementById('outBtn').onclick = () => zoomAt(z/1.35, ...mid());
+document.getElementById('fitBtn').onclick = () => fit();
+
+/* left rail */
+const rail = document.getElementById('rail');
+const railBtn = document.getElementById('railBtn');
+const scrim = document.getElementById('scrim');
+const railNav = document.getElementById('railNav');
+
+railNav.innerHTML = SECTIONS.map((s, i) =>
+  `<button data-go="${s.id}"><i>${String(i+1).padStart(2,'0')}</i><span>${s.name}</span></button>`
+).join('');
+
+const closeRail = () => {
+  rail.classList.remove('open');
+  scrim.classList.remove('on');
+  railBtn.setAttribute('aria-expanded','false');
+};
+railBtn.onclick = e => {
+  e.stopPropagation();
+  const open = !rail.classList.contains('open');
+  rail.classList.toggle('open', open);
+  scrim.classList.toggle('on', open);
+  railBtn.setAttribute('aria-expanded', String(open));
+};
+scrim.onclick = closeRail;
+railNav.onclick = e => {
+  const b = e.target.closest('[data-go]');
+  if (!b) return;
+  focusOn(b.dataset.go);
+  if (window.innerWidth <= 860) closeRail();
+};
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea')) return;
+  const step = e.shiftKey ? 320 : 110;
+  if (e.key === 'ArrowLeft')  { tx += step; apply(); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { tx -= step; apply(); e.preventDefault(); }
+  if (e.key === 'ArrowUp')    { ty += step; apply(); e.preventDefault(); }
+  if (e.key === 'ArrowDown')  { ty -= step; apply(); e.preventDefault(); }
+  if (e.key === '=' || e.key === '+') zoomAt(z*1.35, ...mid());
+  if (e.key === '-' || e.key === '_') zoomAt(z/1.35, ...mid());
+  if (e.key === '0') fit();
+  if (e.key === 'Escape') closeRail();
+});
+
+/* a video whose file isn't beside the page falls back to its placeholder */
+document.querySelectorAll('.media video').forEach(v => {
+  v.addEventListener('error', () => v.closest('.media').classList.add('missing'));
+});
+
+/* go */
+drawWires();
+fit();
+window.addEventListener('resize', () => { drawWires(); apply(); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawWires(); fit(); });
+setTimeout(() => { const h = document.getElementById('hint'); if (h) h.style.opacity = 0; }, 9000);
+</script>
